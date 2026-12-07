@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>世界史七大帝国变迁叠图动画 · Seven Empires Atlas</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+  <style>
+    :root {
+      --bg-parchment: #f6efe2;
+      --bg-card: #fcf9f2;
+      --obsidian: #18212e;
+      --gold: #a6721c;
+      --gold-lt: #f2cc7e;
+      --ink: #231b15;
+    }
+    body {
+      background-color: var(--bg-parchment);
+      color: var(--ink);
+      font-family: "Inter", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      min-height: 100vh;
+    }
+    .font-serif-title {
+      font-family: "Noto Serif SC", "Songti SC", "Georgia", serif;
+    }
+    .meander-bar {
+      height: 5px;
+      background: repeating-linear-gradient(
+        90deg,
+        #b28436 0px, #b28436 10px,
+        #18212e 10px, #18212e 14px,
+        #1a656b 14px, #1a656b 24px,
+        #18212e 24px, #18212e 28px
+      );
+    }
+    .atlas-card {
+      background: var(--bg-card);
+      border: 1px solid rgba(166, 114, 28, 0.24);
+      box-shadow: 0 8px 24px rgba(24, 33, 46, 0.08);
+    }
+    .country-shape {
+      fill: #ece3d1;
+      stroke: #b5a78e;
+      stroke-width: 0.65px;
+      vector-effect: non-scaling-stroke;
+    }
+    .graticule {
+      fill: none;
+      stroke: rgba(24, 33, 46, 0.07);
+      stroke-width: 0.6px;
+      stroke-dasharray: 3 3;
+    }
+    @keyframes pulseRing {
+      0%   { r: 8; opacity: 0.95; stroke-width: 3px; }
+      70%  { r: 28; opacity: 0.25; stroke-width: 1.5px; }
+      100% { r: 34; opacity: 0; stroke-width: 0.5px; }
+    }
+    .hotspot-pulse {
+      animation: pulseRing 1.35s ease-out infinite;
+    }
+    @keyframes flashGlow {
+      0%, 100% { opacity: 0.35; }
+      50%      { opacity: 0.92; }
+    }
+    .hotspot-flash {
+      animation: flashGlow 0.7s ease-in-out 3;
+    }
+    .empire-pill {
+      transition: all 0.18s ease;
+    }
+    .empire-pill.active {
+      box-shadow: 0 3px 10px rgba(24, 33, 46, 0.22);
+      transform: translateY(-1px);
+    }
+    .timeline-needle {
+      transition: left 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="antialiased">
+  <!-- Header -->
+  <header class="bg-[#18212e] text-[#fdfaf2] sticky top-0 z-30 shadow-lg">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+          <svg class="w-6 h-6 text-[#f2cc7e]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <div class="text-[11px] tracking-widest uppercase text-[#f2cc7e] font-semibold">World History Animated Atlas · -671 to +1683</div>
+          <h1 class="font-serif-title text-lg sm:text-xl font-bold leading-tight truncate">世界史七大帝国疆域变迁叠图动画</h1>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <button id="btn-mode-toggle" type="button" class="px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-[#f2cc7e] transition">
+          🗂️ 切换：叠图对比模式
+        </button>
+        <button id="btn-hotspots" type="button" class="px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 transition">
+          🔥 易主热点：开
+        </button>
+        <button id="btn-labels" type="button" class="px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 transition">
+          🏷️ 国家地名：开
+        </button>
+        <button id="btn-mute" type="button" aria-label="开关音效" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-base transition" title="开关切换音效">
+          🔊
+        </button>
+      </div>
+    </div>
+    <div class="meander-bar"></div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-4 space-y-4">
+    <!-- Top Workspace: Map (Left 8 cols) + Info Card (Right 4 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      <!-- Map Panel -->
+      <div class="lg:col-span-8 atlas-card rounded-2xl overflow-hidden flex flex-col relative">
+        <!-- Map Top Overlay Bar -->
+        <div class="px-4 py-2.5 bg-[#f4ecdc] border-b border-amber-900/15 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="phase-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#18212e] text-[#f2cc7e]">准备就绪</span>
+            <span class="text-xs text-[#5d5044] font-medium">统一投影 · 现代国界轮廓底图（仅作空间参考）</span>
+          </div>
+          <div class="flex items-center gap-3 text-xs font-bold">
+            <span class="inline-flex items-center gap-1 text-[#b2451a]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#e63946] inline-block"></span>
+              美索不达米亚
+            </span>
+            <span class="inline-flex items-center gap-1 text-[#9a5616]">
+              <span class="w-2.5 h-2.5 rounded-full bg-[#f59e0b] inline-block"></span>
+              小亚细亚
+            </span>
+          </div>
+        </div>
+
+        <!-- SVG Map Viewport -->
+        <div id="map-container" class="relative w-full bg-[#cfe1eb] flex-1 min-h-[320px] sm:min-h-[430px] flex items-center justify-center overflow-hidden">
+          <svg id="atlas-svg" viewBox="0 0 960 520" preserveAspectRatio="xMidYMid meet" class="w-full h-full block"></svg>
+
+          <!-- Floating Current Year Watermark (Top-Left of Map) -->
+          <div id="map-year-overlay" class="pointer-events-none absolute top-3 left-3 bg-[#18212e]/90 backdrop-blur-xs text-[#fdfaf2] px-3.5 py-2 rounded-xl border border-amber-400/35 shadow-md">
+            <div class="text-[10px] tracking-widest uppercase text-[#f2cc7e] font-semibold">Peak Year · 全盛年份</div>
+            <div class="flex items-baseline gap-2">
+              <span id="overlay-year-num" class="font-serif-title text-xl sm:text-2xl font-bold text-white">-671</span>
+              <span id="overlay-empire-name" class="text-xs sm:text-sm font-bold text-[#f2cc7e]">① 亚述帝国</span>
+            </div>
+          </div>
+
+          <!-- Floating Hotspot Counter (Bottom-Right of Map) -->
+          <div id="hotspot-toast" class="pointer-events-none absolute bottom-3 right-3 bg-[#18212e]/90 text-[#fdfaf2] px-3 py-2 rounded-xl border border-amber-400/40 shadow-md text-[11px] leading-snug max-w-[235px]">
+            <div class="font-bold text-[#f2cc7e] mb-0.5">🔥 反复易主最高发两地</div>
+            <div id="hotspot-status-text" class="text-stone-200">美索不达米亚（伊拉克）· 小亚细亚（土耳其）</div>
+          </div>
+
+          <!-- Loading Indicator -->
+          <div id="map-loading" class="absolute inset-0 bg-[#f6efe2]/90 flex flex-col items-center justify-center gap-2 z-20">
+            <div class="w-8 h-8 border-4 border-[#18212e] border-t-[#f2cc7e] rounded-full animate-spin"></div>
+            <div class="text-sm font-bold text-[#18212e]">正在加载现代国界矢量底图...</div>
+          </div>
+        </div>
+
+        <!-- Overlay Mode Selector Bar (Visible in Multi-Overlay Mode) -->
+        <div id="overlay-selector" class="hidden px-4 py-2.5 bg-[#f4ecdc] border-t border-amber-900/15">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-xs font-bold text-[#18212e]">勾选多个帝国同时叠放对比（观察美索不达米亚与小亚细亚重叠度）：</span>
+            <div class="flex gap-1.5">
+              <button id="btn-ov-all" type="button" class="text-[11px] px-2.5 py-1 rounded-md bg-[#18212e] text-[#f2cc7e] font-bold">全选叠放</button>
+              <button id="btn-ov-clear" type="button" class="text-[11px] px-2.5 py-1 rounded-md bg-[#e4d7be] text-[#3a2f25] font-bold">清空</button>
+            </div>
+          </div>
+          <div id="overlay-checkboxes" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Right Panel: Standardized 4-Field Empire Dossier -->
+      <aside class="lg:col-span-4 atlas-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <div class="space-y-4">
+          <!-- Title & Tag -->
+          <div class="flex items-start justify-between gap-2 pb-3 border-b border-amber-900/15">
+            <div>
+              <div id="card-index" class="text-xs font-bold uppercase tracking-widest text-[#a6721c]">EMPIRE 01 / 07</div>
+              <h2 id="card-title" class="font-serif-title text-2xl font-bold text-[#18212e] mt-0.5">① 亚述帝国</h2>
+              <div id="card-en" class="text-xs text-[#6b5c4d] font-medium">Neo-Assyrian Empire</div>
+            </div>
+            <div id="card-year-pill" class="px-3 py-1.5 rounded-xl text-right shrink-0 text-white font-bold shadow-xs" style="background:#9c3a22">
+              <div class="text-[10px] opacity-85 uppercase">全盛年份</div>
+              <div id="card-year-val" class="text-base leading-tight">前671年</div>
+            </div>
+          </div>
+
+          <!-- Standardized 4 Fields -->
+          <div class="space-y-3">
+            <!-- Field 1: 全盛年份 & 数值 -->
+            <div class="rounded-xl bg-[#f5efe2] p-3 border border-amber-900/10">
+              <div class="text-[11px] font-bold text-[#a6721c] uppercase tracking-wider mb-1">1. 全盛年份 · Peak Year</div>
+              <div id="field-year" class="text-sm font-bold text-[#18212e]">前671年（时间轴坐标：-671）</div>
+            </div>
+
+            <!-- Field 2: 四至边界 -->
+            <div class="rounded-xl bg-[#f5efe2] p-3 border border-amber-900/10">
+              <div class="text-[11px] font-bold text-[#1e4d7b] uppercase tracking-wider mb-1">2. 四至边界 · Territorial Extent</div>
+              <p id="field-bounds" class="text-sm text-[#2b221b] leading-relaxed"></p>
+            </div>
+
+            <!-- Field 3: 核心区 -->
+            <div class="rounded-xl bg-[#f5efe2] p-3 border border-amber-900/10">
+              <div class="text-[11px] font-bold text-[#1a656b] uppercase tracking-wider mb-1">3. 核心区 · Heartland (★ 星标位置)</div>
+              <p id="field-core" class="text-sm font-bold text-[#18212e] leading-relaxed"></p>
+            </div>
+
+            <!-- Field 4: 停止扩张原因 -->
+            <div class="rounded-xl bg-[#f9ecea] p-3 border border-rose-900/15">
+              <div class="text-[11px] font-bold text-[#8c2318] uppercase tracking-wider mb-1">4. 停止扩张原因 · Limits of Expansion</div>
+              <p id="field-stop" class="text-sm text-[#3a1f1b] leading-relaxed"></p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hotspot Ownership Chips -->
+        <div class="pt-3 border-t border-amber-900/15 flex items-center justify-between gap-2 text-xs">
+          <span class="font-bold text-[#5d5044]">本帝国是否占据热点：</span>
+          <div class="flex gap-1.5">
+            <span id="chip-meso" class="px-2 py-0.5 rounded-full font-bold">美索不达米亚</span>
+            <span id="chip-anatolia" class="px-2 py-0.5 rounded-full font-bold">小亚细亚</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Bottom Controls + Continuous Timeline (-800 to +1800) -->
+    <section class="atlas-card rounded-2xl p-4 sm:p-5 space-y-4">
+      <!-- Playback Controls -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button id="btn-prev" type="button" class="px-3.5 py-2 rounded-xl bg-[#ece2ce] hover:bg-[#e1d3b8] text-xs sm:text-sm font-bold text-[#231b15] transition">◀ 上一个</button>
+          <button id="btn-play" type="button" class="px-5 py-2 rounded-xl bg-[#18212e] hover:bg-[#273549] text-xs sm:text-sm font-bold text-[#f2cc7e] shadow-xs transition">⏸ 暂停播放</button>
+          <button id="btn-next" type="button" class="px-3.5 py-2 rounded-xl bg-[#ece2ce] hover:bg-[#e1d3b8] text-xs sm:text-sm font-bold text-[#231b15] transition">下一个 ▶</button>
+        </div>
+
+        <!-- Speed Control -->
+        <div class="flex items-center gap-1.5 text-xs">
+          <span class="font-bold text-[#5d5044]">节奏：</span>
+          <button type="button" data-speed="0.7" class="speed-btn px-2.5 py-1 rounded-lg bg-[#ece2ce] text-[#3a2f25] font-bold">慢速</button>
+          <button type="button" data-speed="1" class="speed-btn px-2.5 py-1 rounded-lg bg-[#18212e] text-[#f2cc7e] font-bold">标准</button>
+          <button type="button" data-speed="1.6" class="speed-btn px-2.5 py-1 rounded-lg bg-[#ece2ce] text-[#3a2f25] font-bold">快速</button>
+        </div>
+      </div>
+
+      <!-- Continuous Proportional Timeline (-800 to +1800) -->
+      <div class="pt-3 pb-2 px-2">
+        <div class="relative h-16 select-none" id="timeline-track-wrap">
+          <!-- Base Axis Line -->
+          <div class="absolute left-0 right-0 top-6 h-1.5 rounded-full bg-[#e3d7c1]"></div>
+          <!-- Era BCE/CE Divider at Year 0 -->
+          <div id="tl-zero-mark" class="absolute top-3 w-0.5 h-7 bg-[#8c2318]/45" style="left: 30.77%;">
+            <span class="absolute -bottom-6 -translate-x-1/2 text-xs font-bold text-[#8c2318] whitespace-nowrap">0 (公元元年)</span>
+          </div>
+          <!-- Animated Active Cursor Needle -->
+          <div id="tl-needle" class="timeline-needle absolute top-[18px] -translate-x-1/2 z-20 pointer-events-none" style="left: 5%;">
+            <div class="w-3 h-3 rounded-full bg-[#f2cc7e] border-2 border-[#18212e] shadow mx-auto"></div>
+            <div id="tl-needle-label" class="mt-1.5 px-2 py-0.5 rounded-md bg-[#18212e] text-[#f2cc7e] text-xs sm:text-sm font-bold whitespace-nowrap -translate-x-1/2 left-1/2 relative shadow">-671</div>
+          </div>
+          <!-- Empire Marker Dots injected by JS -->
+          <div id="tl-markers" class="absolute inset-0"></div>
+        </div>
+
+        <!-- Year Ticks -->
+        <div class="flex justify-between text-xs sm:text-sm text-[#4a3e33] font-bold mt-3 px-0.5">
+          <span>-800 (前800年)</span>
+          <span>-400</span>
+          <span>0</span>
+          <span>+400</span>
+          <span>+800</span>
+          <span>+1200</span>
+          <span>+1600</span>
+          <span>+1800</span>
+        </div>
+      </div>
+
+      <!-- Quick Jump Empire Pills -->
+      <div id="empire-pills" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 pt-1"></div>
+    </section>
+
+    <div class="text-center text-[11px] tracking-wider text-[#6b5c4d]/80 pb-2">
+      © 2026 Thinkray · World History Seven Empires Overlay Atlas
+    </div>
+  </main>
+
+  <script>
+    // =========================================================================
+    // 1. Web Audio Subtle Transition Chime
+    // =========================================================================
+    const SFX = (() => {
+      let ctx = null;
+      let muted = false;
+      function playChime(freq) {
+        if (muted) return;
+        try {
+          if (!ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) ctx = new AC();
+          }
+          if (!ctx) return;
+          if (ctx.state === 'suspended') ctx.resume();
+          const now = ctx.currentTime;
+          const osc = ctx.createOscillator();
+          const g = ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now);
+          g.gain.setValueAtTime(0.001, now);
+          g.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+          osc.connect(g);
+          g.connect(ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.38);
+        } catch (_) {}
+      }
+      return {
+        toggle() { muted = !muted; return muted; },
+        step(i) {
+          const notes = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
+          playChime(notes[i % notes.length]);
+        }
+      };
+    })();
+
+    // =========================================================================
+    // 2. Standardized 7 Empires Data (100% grounded in user's 7-empire list)
+    // =========================================================================
+    const TIMELINE_MIN = -800;
+    const TIMELINE_MAX = 1800;
+
+    // Two recurring contested hotspots: Mesopotamia (Iraq) & Anatolia (Turkey)
+    const HOTSPOTS = [
+      {
+        id: 'mesopotamia',
+        name: '美索不达米亚',
+        sub: '伊拉克一带',
+        color: '#e63946',
+        center: [44.2, 33.2],
+        poly: [[40.5, 36.8], [44.8, 36.6], [48.2, 30.6], [46.0, 29.8], [41.5, 32.8], [39.6, 35.2], [40.5, 36.8]]
+      },
+      {
+        id: 'anatolia',
+        name: '小亚细亚',
+        sub: '土耳其半岛',
+        color: '#f59e0b',
+        center: [34.0, 39.2],
+        poly: [[26.5, 40.3], [35.5, 41.8], [41.5, 41.0], [41.8, 37.3], [35.8, 36.6], [27.4, 36.8], [26.5, 40.3]]
+      }
+    ];
+
+    const EMPIRES = [
+      {
+        id: 'assyria',
+        num: '①',
+        name: '亚述帝国',
+        en: 'Neo-Assyrian Empire',
+        year: -671,
+        yearLabel: '前671年',
+        color: '#9c3a22',
+        coreCoords: [43.13, 36.34], // Mosul / Nineveh
+        coreLabel: '今伊拉克北部（摩苏尔一带）',
+        bounds: '西抵地中海沿岸（黎巴嫩），南到埃及北部，东到伊朗西部，北达土耳其东南部；以沙漠、山地为天然阻隔',
+        stopReason: '靠残酷军事统治，被周边巴比伦、米底等势力联合反扑，内部叛乱不断，国力透支',
+        holdsMeso: true,
+        holdsAnatolia: false,
+        poly: [
+          [35.2, 37.8], [41.2, 38.5], [45.8, 37.6], [49.0, 33.6],
+          [48.4, 30.1], [44.0, 30.8], [38.2, 31.4], [34.2, 30.5],
+          [32.5, 27.2], [29.4, 27.6], [29.6, 31.3], [34.2, 31.6],
+          [35.6, 34.4], [35.2, 37.8]
+        ]
+      },
+      {
+        id: 'persia',
+        num: '②',
+        name: '阿契美尼德波斯帝国',
+        en: 'Achaemenid Persian Empire',
+        year: -500,
+        yearLabel: '前500年',
+        color: '#b5541a',
+        coreCoords: [52.89, 29.93], // Persepolis / Iranian Plateau
+        coreLabel: '今伊朗（波斯高原）',
+        bounds: '西到土耳其西海岸、埃及，东抵印度河流域（巴基斯坦），北至高加索，南到波斯湾；对手主要是希腊城邦',
+        stopReason: '西攻希腊接连受挫，战线太长，民族众多统治成本极高',
+        holdsMeso: true,
+        holdsAnatolia: true,
+        poly: [
+          [26.2, 41.2], [35.5, 42.0], [45.0, 42.2], [53.0, 39.2],
+          [63.5, 41.5], [71.5, 39.8], [72.6, 33.5], [68.2, 25.0],
+          [59.0, 25.4], [55.0, 27.2], [48.5, 30.0], [41.0, 31.2],
+          [35.0, 29.5], [33.0, 24.0], [27.5, 24.5], [25.0, 31.4],
+          [31.5, 31.5], [35.6, 36.2], [27.2, 36.8], [26.2, 41.2]
+        ]
+      },
+      {
+        id: 'alexander',
+        num: '③',
+        name: '亚历山大帝国',
+        en: 'Empire of Alexander the Great',
+        year: -323,
+        yearLabel: '前323年',
+        color: '#6e2346',
+        coreCoords: [22.52, 40.76], // Macedon (Pella)
+        coreLabel: '马其顿（北希腊）+ 巴比伦',
+        bounds: '西起希腊本土，南占埃及，东一直到印度西北（巴基斯坦），北抵中亚；以兴都库什山为东部屏障',
+        stopReason: '亚历山大突然病逝，没有稳定继承制度，帝国立刻分裂',
+        holdsMeso: true,
+        holdsAnatolia: true,
+        poly: [
+          [20.2, 41.5], [26.2, 41.8], [34.0, 41.5], [43.5, 40.2],
+          [53.0, 38.2], [64.5, 42.2], [72.5, 41.2], [74.5, 34.0],
+          [72.0, 28.5], [67.8, 24.8], [59.5, 25.4], [55.2, 27.2],
+          [48.5, 30.2], [41.0, 31.5], [35.0, 29.8], [32.8, 24.5],
+          [28.0, 24.8], [26.5, 31.4], [33.5, 31.4], [35.6, 36.4],
+          [27.4, 36.7], [22.6, 36.8], [20.2, 39.2], [20.2, 41.5]
+        ]
+      },
+      {
+        id: 'rome',
+        num: '④',
+        name: '罗马帝国',
+        en: 'Roman Empire (Trajan Peak)',
+        year: 117,
+        yearLabel: '公元117年',
+        color: '#8b1e24',
+        coreCoords: [12.49, 41.90], // Rome
+        coreLabel: '意大利半岛（罗马城）',
+        bounds: '西到大不列颠岛南部、伊比利亚半岛，南到北非沿岸，东到土耳其、叙利亚，北以莱茵河、多瑙河为防线；对手是日耳曼各部落、帕提亚',
+        stopReason: '边境过长防守压力巨大，北方蛮族难以彻底征服，扩张收益低于驻军成本',
+        holdsMeso: true,
+        holdsAnatolia: true,
+        poly: [
+          [-5.5, 55.0], [1.8, 52.8], [6.2, 51.8], [9.5, 48.2],
+          [16.5, 48.2], [25.5, 46.8], [29.8, 45.0], [36.0, 41.6],
+          [42.2, 40.8], [46.5, 34.0], [45.0, 31.0], [38.5, 31.5],
+          [35.2, 29.5], [33.0, 24.5], [27.0, 25.0], [22.0, 31.5],
+          [13.0, 32.0], [4.0, 35.0], [-6.5, 33.8], [-9.2, 38.5],
+          [-9.0, 43.2], [-2.5, 48.5], [-5.5, 55.0]
+        ]
+      },
+      {
+        id: 'arab',
+        num: '⑤',
+        name: '阿拉伯帝国',
+        en: 'Arab Caliphate (Umayyad/Abbasid)',
+        year: 750,
+        yearLabel: '公元750年',
+        color: '#1a656b',
+        coreCoords: [44.36, 33.31], // Baghdad / Mesopotamia + Arabia
+        coreLabel: '两河流域（巴格达）、阿拉伯半岛',
+        bounds: '西抵伊比利亚半岛（西班牙），南至北非，东达中亚（乌兹别克）、印度西北，北到叙利亚、土耳其南部；依托沙漠作为天然屏障',
+        stopReason: '内部教派、部族矛盾激化，地方总督割据，东西两边都遇到稳固对手（法兰克、唐、突厥）',
+        holdsMeso: true,
+        holdsAnatolia: false,
+        poly: [
+          [-9.2, 42.8], [-1.0, 43.0], [3.0, 42.2], [-0.5, 37.8],
+          [-5.5, 35.8], [8.0, 37.0], [16.0, 32.8], [31.0, 31.5],
+          [35.8, 36.8], [41.5, 38.8], [46.0, 42.0], [53.5, 38.5],
+          [62.0, 43.0], [72.0, 42.5], [73.2, 34.5], [70.5, 25.2],
+          [59.5, 25.2], [58.5, 22.0], [53.0, 16.5], [44.0, 12.8],
+          [39.0, 20.5], [34.5, 24.0], [25.0, 23.0], [10.0, 27.0],
+          [-8.5, 29.5], [-9.2, 42.8]
+        ]
+      },
+      {
+        id: 'mongol',
+        num: '⑥',
+        name: '蒙古帝国',
+        en: 'Mongol Empire',
+        year: 1279,
+        yearLabel: '公元1279年',
+        color: '#2d4b73',
+        coreCoords: [106.9, 47.9], // Mongolian Plateau (late shift to Dadu/Beijing)
+        coreLabel: '蒙古高原，后期重心转向中国（大都，北京）',
+        bounds: '西到东欧（乌克兰），南到中国南方、伊朗，北抵西伯利亚森林，东到太平洋；山脉、草原为地理通道',
+        stopReason: '距离太远、补给困难，内部汗王分裂，各地被征服民族反抗不断',
+        holdsMeso: true,
+        holdsAnatolia: true,
+        poly: [
+          [24.5, 51.0], [36.0, 58.0], [58.0, 60.0], [88.0, 58.5],
+          [118.0, 56.0], [136.0, 51.0], [130.5, 41.0], [126.5, 35.0],
+          [122.0, 31.0], [116.5, 22.8], [107.0, 21.5], [98.5, 24.5],
+          [88.0, 28.5], [74.0, 35.5], [66.5, 28.0], [56.5, 27.0],
+          [48.0, 30.2], [41.0, 33.5], [35.5, 37.0], [28.5, 40.5],
+          [29.5, 46.2], [24.5, 51.0]
+        ]
+      },
+      {
+        id: 'ottoman',
+        num: '⑦',
+        name: '奥斯曼帝国',
+        en: 'Ottoman Empire (Peak 1683)',
+        year: 1683,
+        yearLabel: '公元1683年',
+        color: '#1b5e4a',
+        coreCoords: [28.97, 41.01], // Istanbul / Anatolia
+        coreLabel: '小亚细亚（土耳其安卡拉、伊斯坦布尔）',
+        bounds: '西到匈牙利，南到北非（阿尔及利亚等附庸），东抵高加索、伊拉克，北到黑海；对手是哈布斯堡、波斯、俄国',
+        stopReason: '维也纳之战失败，欧洲近代强国崛起，技术差距慢慢拉开，扩张碰壁',
+        holdsMeso: true,
+        holdsAnatolia: true,
+        poly: [
+          [16.8, 47.6], [23.5, 48.2], [32.0, 47.2], [39.5, 46.5],
+          [44.5, 42.2], [45.5, 37.5], [48.5, 30.2], [44.0, 30.5],
+          [41.5, 21.0], [43.5, 14.5], [40.0, 15.0], [36.5, 24.5],
+          [32.5, 24.5], [27.0, 26.5], [19.5, 30.2], [11.5, 32.0],
+          [2.0, 35.0], [-1.5, 35.5], [2.5, 36.8], [10.5, 37.2],
+          [18.5, 39.8], [14.5, 45.2], [16.8, 47.6]
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 3. State & Map Initialization (Fixed Projection)
+    // =========================================================================
+    let currentIndex = 0;
+    let isPlaying = true;
+    let isOverlayMode = false;
+    let showHotspots = true;
+    let showLabels = true;
+    let speedMultiplier = 1;
+    let overlaySelected = new Set(['assyria', 'persia', 'rome', 'ottoman']);
+    let animTimer = null;
+    let phaseTimer = null;
+
+    // Fixed projection framed strictly on Afro-Eurasia (-12..142 lon, 10..64 lat)
+    const SVG_W = 960, SVG_H = 520;
+    const projection = d3.geoNaturalEarth1()
+      .center([52, 37])
+      .scale(430)
+      .translate([SVG_W * 0.48, SVG_H * 0.50]);
+    const pathGen = d3.geoPath().projection(projection);
+
+    const svg = d3.select('#atlas-svg');
+    const defs = svg.append('defs');
+    const gBase = svg.append('g').attr('id', 'layer-base');
+    const gEmpires = svg.append('g').attr('id', 'layer-empires');
+    const gLabels = svg.append('g').attr('id', 'layer-labels').style('pointer-events', 'none');
+    const gHotspots = svg.append('g').attr('id', 'layer-hotspots');
+    const gCores = svg.append('g').attr('id', 'layer-cores');
+
+    // Radial clipPath for smooth "grow from core -> retract" animation
+    const growClip = defs.append('clipPath').attr('id', 'empire-grow-clip');
+    const growCircle = growClip.append('circle').attr('cx', 480).attr('cy', 260).attr('r', 0);
+
+    function polyToGeo(coords) {
+      let geo = { type: 'Polygon', coordinates: [coords] };
+      if (d3.geoArea(geo) > 2 * Math.PI) {
+        geo = { type: 'Polygon', coordinates: [[...coords].reverse()] };
+      }
+      return geo;
+    }
+
+    function yearToPercent(y) {
+      return ((y - TIMELINE_MIN) / (TIMELINE_MAX - TIMELINE_MIN)) * 100;
+    }
+
+    async function initMap() {
+      // Graticule
+      gBase.append('path')
+        .datum(d3.geoGraticule().step([15, 15])())
+        .attr('class', 'graticule')
+        .attr('d', pathGen);
+
+      try {
+        let world = null;
+        for (const url of [
+          'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
+          'https://unpkg.com/world-atlas@2/countries-110m.json'
+        ]) {
+          try { world = await d3.json(url); if (world) break; } catch (_) {}
+        }
+        if (world) {
+          const countries = topojson.feature(world, world.objects.countries);
+          gBase.selectAll('path.country-shape')
+            .data(countries.features)
+            .enter()
+            .append('path')
+            .attr('class', 'country-shape')
+            .attr('d', pathGen);
+        }
+      } catch (_) {
+      } finally {
+        document.getElementById('map-loading').classList.add('hidden');
+      }
+
+      drawModernLabels();
+      drawHotspots();
+      renderTimelineUI();
+      renderOverlayCheckboxes();
+      showEmpireAnimated(0, true);
+    }
+
+
+    const MODERN_LABELS = [
+      { name: '英国', coords: [-2.0, 53.6] },
+      { name: '西班牙', coords: [-4.0, 40.2] },
+      { name: '法国', coords: [2.3, 46.6] },
+      { name: '意大利', coords: [12.5, 43.2] },
+      { name: '匈牙利', coords: [19.4, 47.2] },
+      { name: '希腊', coords: [22.4, 39.0] },
+      { name: '乌克兰', coords: [31.2, 49.0] },
+      { name: '俄国', coords: [49.0, 56.2] },
+      { name: '阿尔及利亚', coords: [3.2, 31.0] },
+      { name: '埃及', coords: [30.2, 26.8] },
+      { name: '土耳其', coords: [35.4, 39.2] },
+      { name: '叙利亚', coords: [38.6, 35.1] },
+      { name: '伊拉克', coords: [43.8, 33.1] },
+      { name: '高加索', coords: [44.5, 42.3] },
+      { name: '伊朗', coords: [54.2, 32.5] },
+      { name: '阿拉伯半岛', coords: [45.0, 23.2] },
+      { name: '乌兹别克', coords: [64.2, 41.3] },
+      { name: '巴基斯坦', coords: [69.4, 30.2] },
+      { name: '印度', coords: [79.0, 22.2] },
+      { name: '蒙古', coords: [103.5, 46.8] },
+      { name: '西伯利亚', coords: [92.0, 58.2] },
+      { name: '中国', coords: [108.0, 33.8] },
+      { name: '北京', coords: [116.4, 39.9] }
+    ];
+
+    function drawModernLabels() {
+      gLabels.selectAll('*').remove();
+      MODERN_LABELS.forEach(lb => {
+        const pt = projection(lb.coords);
+        if (!pt || pt[0] < 10 || pt[0] > SVG_W - 10 || pt[1] < 10 || pt[1] > SVG_H - 10) return;
+        gLabels.append('text')
+          .attr('x', pt[0])
+          .attr('y', pt[1])
+          .attr('text-anchor', 'middle')
+          .attr('font-size', 10.5)
+          .attr('font-weight', '700')
+          .attr('fill', '#2b221b')
+          .attr('fill-opacity', 0.88)
+          .attr('stroke', '#fcf9f2')
+          .attr('stroke-width', 3.2)
+          .attr('stroke-linejoin', 'round')
+          .attr('paint-order', 'stroke')
+          .text(lb.name);
+      });
+      updateLabelsVisibility();
+    }
+
+    function updateLabelsVisibility() {
+      gLabels.style('display', showLabels ? null : 'none');
+      document.getElementById('btn-labels').textContent = showLabels ? '🏷️ 国家地名：开' : '🏷️ 国家地名：关';
+    }
+
+    function drawHotspots() {
+      gHotspots.selectAll('*').remove();
+      HOTSPOTS.forEach(h => {
+        const [cx, cy] = projection(h.center);
+        const grp = gHotspots.append('g').attr('id', `hs-${h.id}`);
+        // Subtle highlighted region polygon
+        grp.append('path')
+          .datum(polyToGeo(h.poly))
+          .attr('d', pathGen)
+          .attr('fill', h.color)
+          .attr('fill-opacity', 0.24)
+          .attr('stroke', h.color)
+          .attr('stroke-width', 1.8)
+          .attr('stroke-dasharray', '4 3')
+          .attr('class', 'hs-poly');
+
+        // Pulsing beacon ring
+        grp.append('circle')
+          .attr('cx', cx)
+          .attr('cy', cy)
+          .attr('r', 10)
+          .attr('fill', 'none')
+          .attr('stroke', h.color)
+          .attr('class', 'hotspot-pulse');
+
+        // Core dot
+        grp.append('circle')
+          .attr('cx', cx)
+          .attr('cy', cy)
+          .attr('r', 4.5)
+          .attr('fill', h.color)
+          .attr('stroke', '#ffffff')
+          .attr('stroke-width', 1.4);
+
+        // Label badge
+        const ly = h.id === 'anatolia' ? cy - 18 : cy + 20;
+        const lbl = grp.append('g').attr('transform', `translate(${cx}, ${ly})`);
+        lbl.append('rect')
+          .attr('x', -44).attr('y', -10).attr('width', 88).attr('height', 19).attr('rx', 6)
+          .attr('fill', '#18212e').attr('fill-opacity', 0.88)
+          .attr('stroke', h.color).attr('stroke-width', 1.1);
+        lbl.append('text')
+          .attr('text-anchor', 'middle').attr('y', 3.5)
+          .attr('fill', '#fdfaf2').attr('font-size', 10.5).attr('font-weight', '700')
+          .text(h.name);
+      });
+      updateHotspotVisibility();
+    }
+
+    function updateHotspotVisibility() {
+      gHotspots.style('display', showHotspots ? null : 'none');
+      document.getElementById('hotspot-toast').style.display = showHotspots ? '' : 'none';
+      document.getElementById('btn-hotspots').textContent = showHotspots ? '🔥 易主热点：开' : '🔥 易主热点：关';
+    }
+
+    function flashHotspotsForEmpire(emp) {
+      if (!showHotspots) return;
+      HOTSPOTS.forEach(h => {
+        const el = gHotspots.select(`#hs-${h.id} .hs-poly`);
+        el.classed('hotspot-flash', false);
+        // Trigger CSS animation restart
+        if (el.node()) {
+          void el.node().getBoundingClientRect();
+          el.classed('hotspot-flash', true);
+        }
+      });
+      const held = [];
+      if (emp.holdsMeso) held.push('美索不达米亚');
+      if (emp.holdsAnatolia) held.push('小亚细亚');
+      const statusEl = document.getElementById('hotspot-status-text');
+      if (held.length === 2) {
+        statusEl.textContent = `${emp.name} 同时掌控了美索不达米亚与小亚细亚！`;
+      } else if (held.length === 1) {
+        statusEl.textContent = `${emp.name} 掌控了 ${held[0]}（反复易主高发区）`;
+      } else {
+        statusEl.textContent = '两块高频易主走廊均处于边境博弈之中';
+      }
+    }
+
+    // =========================================================================
+    // 4. Empire Dossier & Timeline UI Updates
+    // =========================================================================
+    function updateEmpireCard(idx) {
+      const e = EMPIRES[idx];
+      document.getElementById('card-index').textContent = `EMPIRE 0${idx + 1} / 0${EMPIRES.length}`;
+      document.getElementById('card-title').textContent = `${e.num} ${e.name}`;
+      document.getElementById('card-en').textContent = e.en;
+      document.getElementById('card-year-pill').style.backgroundColor = e.color;
+      document.getElementById('card-year-val').textContent = e.yearLabel;
+
+      const yearStr = e.year < 0 ? `${e.year}` : `+${e.year}`;
+      document.getElementById('field-year').textContent = `${e.yearLabel}（连续公元坐标：${yearStr}）`;
+      document.getElementById('field-bounds').textContent = e.bounds;
+      document.getElementById('field-core').textContent = e.coreLabel;
+      document.getElementById('field-stop').textContent = e.stopReason;
+
+      document.getElementById('overlay-year-num').textContent = yearStr;
+      document.getElementById('overlay-empire-name').textContent = `${e.num} ${e.name}`;
+
+      // Hotspot chips
+      const chipM = document.getElementById('chip-meso');
+      const chipA = document.getElementById('chip-anatolia');
+      chipM.className = e.holdsMeso
+        ? 'px-2 py-0.5 rounded-full font-bold bg-rose-100 text-rose-800 border border-rose-300'
+        : 'px-2 py-0.5 rounded-full font-bold bg-stone-200 text-stone-500 line-through';
+      chipA.className = e.holdsAnatolia
+        ? 'px-2 py-0.5 rounded-full font-bold bg-amber-100 text-amber-800 border border-amber-300'
+        : 'px-2 py-0.5 rounded-full font-bold bg-stone-200 text-stone-500 line-through';
+
+      // Timeline needle
+      const pct = yearToPercent(e.year);
+      document.getElementById('tl-needle').style.left = `${pct}%`;
+      document.getElementById('tl-needle-label').textContent = yearStr;
+
+      // Active pills
+      document.querySelectorAll('#empire-pills button').forEach((btn, i) => {
+        if (i === idx && !isOverlayMode) {
+          btn.classList.add('active', 'text-white');
+          btn.style.backgroundColor = EMPIRES[i].color;
+          btn.style.borderColor = EMPIRES[i].color;
+        } else {
+          btn.classList.remove('active', 'text-white');
+          btn.style.backgroundColor = '#f5efe2';
+          btn.style.borderColor = 'rgba(166,114,28,0.22)';
+        }
+      });
+    }
+
+    function renderTimelineUI() {
+      // Year 0 marker exact position
+      document.getElementById('tl-zero-mark').style.left = `${yearToPercent(0)}%`;
+
+      // Clickable dots on continuous timeline
+      const mkWrap = document.getElementById('tl-markers');
+      mkWrap.innerHTML = EMPIRES.map((e, i) => {
+        const leftPct = yearToPercent(e.year);
+        return `
+          <button type="button" data-idx="${i}" title="${e.num} ${e.name} (${e.yearLabel})"
+            class="absolute top-[20px] -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-white shadow hover:scale-125 transition z-10 cursor-pointer"
+            style="left:${leftPct}%; background:${e.color};">
+          </button>
+        `;
+      }).join('');
+      mkWrap.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (isOverlayMode) toggleOverlayMode(false);
+          jumpToEmpire(Number(btn.dataset.idx));
+        });
+      });
+
+      // Bottom quick-jump empire pills
+      const pillWrap = document.getElementById('empire-pills');
+      pillWrap.innerHTML = EMPIRES.map((e, i) => `
+        <button type="button" data-idx="${i}" class="empire-pill text-left px-2.5 py-2 rounded-xl border text-xs font-bold leading-tight">
+          <div class="truncate">${e.num} ${e.name.replace('帝国', '')}</div>
+          <div class="text-[10px] opacity-80 mt-0.5">${e.yearLabel}</div>
+        </button>
+      `).join('');
+      pillWrap.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (isOverlayMode) toggleOverlayMode(false);
+          jumpToEmpire(Number(btn.dataset.idx));
+        });
+      });
+    }
+
+    // =========================================================================
+    // 5. Animated Single-Empire Cycle (Fade In -> Grow -> Hold -> Retract)
+    // =========================================================================
+    function clearTimers() {
+      clearTimeout(animTimer);
+      clearTimeout(phaseTimer);
+    }
+
+    function showEmpireAnimated(idx, scheduleNext) {
+      clearTimers();
+      currentIndex = (idx + EMPIRES.length) % EMPIRES.length;
+      const emp = EMPIRES[currentIndex];
+      updateEmpireCard(currentIndex);
+      SFX.step(currentIndex);
+
+      const [coreX, coreY] = projection(emp.coreCoords);
+      const growDur = Math.round(1350 / speedMultiplier);
+      const holdDur = Math.round(4600 / speedMultiplier);
+      const outDur  = Math.round(850 / speedMultiplier);
+
+      // Reset layers
+      gEmpires.selectAll('*').interrupt().remove();
+      gCores.selectAll('*').interrupt().remove();
+
+      // Set clip circle centered on empire core
+      growCircle.interrupt().attr('cx', coreX).attr('cy', coreY).attr('r', 0);
+
+      // Draw empire territory under clipPath
+      const empPath = gEmpires.append('path')
+        .datum(polyToGeo(emp.poly))
+        .attr('d', pathGen)
+        .attr('fill', emp.color)
+        .attr('fill-opacity', 0)
+        .attr('stroke', emp.color)
+        .attr('stroke-width', 2.2)
+        .attr('clip-path', 'url(#empire-grow-clip)');
+
+      // Core Star Marker
+      const coreGrp = gCores.append('g')
+        .attr('transform', `translate(${coreX}, ${coreY})`)
+        .attr('opacity', 0);
+
+      coreGrp.append('circle')
+        .attr('r', 8)
+        .attr('fill', '#f2cc7e')
+        .attr('stroke', '#18212e')
+        .attr('stroke-width', 2);
+
+      coreGrp.append('text')
+        .attr('text-anchor', 'middle')
+        .attr('y', 3.5)
+        .attr('font-size', 10)
+        .attr('font-weight', '700')
+        .attr('fill', '#18212e')
+        .text('★');
+
+      // Core name callout
+      coreGrp.append('text')
+        .attr('x', 11).attr('y', 4)
+        .attr('font-size', 11).attr('font-weight', '700')
+        .attr('fill', '#18212e')
+        .attr('stroke', '#fcf9f2').attr('stroke-width', 3).attr('paint-order', 'stroke')
+        .text(`核心：${emp.name}`);
+
+      // PHASE 1: Fade in + Radial Expand from Core
+      document.getElementById('phase-badge').textContent = '▶ 疆域展开中';
+      coreGrp.transition().duration(350).attr('opacity', 1);
+      empPath.transition().duration(450).attr('fill-opacity', 0.44);
+      growCircle.transition()
+        .duration(growDur)
+        .ease(d3.easeCubicOut)
+        .attr('r', 780);
+
+      // Flash Mesopotamia & Anatolia hotspots
+      flashHotspotsForEmpire(emp);
+
+      // PHASE 2: Hold to read 4 standardized fields
+      phaseTimer = setTimeout(() => {
+        document.getElementById('phase-badge').textContent = isPlaying ? '● 停留展示（四项清单）' : '⏸ 已暂停查看';
+      }, growDur);
+
+      if (scheduleNext && isPlaying && !isOverlayMode) {
+        // PHASE 3: Retract & Fade Out, then advance to next empire
+        animTimer = setTimeout(() => {
+          document.getElementById('phase-badge').textContent = '◀ 疆域收回切换';
+          growCircle.transition()
+            .duration(outDur)
+            .ease(d3.easeCubicIn)
+            .attr('r', 0);
+          empPath.transition().duration(outDur).attr('fill-opacity', 0);
+          coreGrp.transition().duration(outDur * 0.7).attr('opacity', 0);
+
+          phaseTimer = setTimeout(() => {
+            if (isPlaying && !isOverlayMode) {
+              showEmpireAnimated(currentIndex + 1, true);
+            }
+          }, outDur + 120);
+        }, growDur + holdDur);
+      }
+    }
+
+    function jumpToEmpire(idx) {
+      showEmpireAnimated(idx, isPlaying);
+    }
+
+    // =========================================================================
+    // 6. Multi-Empire Overlay Comparison Mode
+    // =========================================================================
+    function renderOverlayCheckboxes() {
+      const wrap = document.getElementById('overlay-checkboxes');
+      wrap.innerHTML = EMPIRES.map((e, i) => {
+        const checked = overlaySelected.has(e.id);
+        return `
+          <button type="button" data-ov-id="${e.id}" data-ov-idx="${i}"
+            class="px-2.5 py-1 rounded-lg text-xs font-bold border transition flex items-center gap-1.5"
+            style="${checked ? `background:${e.color};color:#fff;border-color:${e.color};` : 'background:#fcf9f2;color:#3a2f25;border-color:rgba(166,114,28,0.28);'}">
+            <span>${checked ? '☑' : '☐'}</span>
+            <span>${e.num} ${e.name.replace('帝国', '')}</span>
+          </button>
+        `;
+      }).join('');
+
+      wrap.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.ovId;
+          const idx = Number(btn.dataset.ovIdx);
+          if (overlaySelected.has(id)) {
+            overlaySelected.delete(id);
+          } else {
+            overlaySelected.add(id);
+            updateEmpireCard(idx);
+          }
+          SFX.step(idx);
+          renderOverlayCheckboxes();
+          renderMultiOverlayMap();
+        });
+      });
+    }
+
+    function renderMultiOverlayMap() {
+      clearTimers();
+      gEmpires.selectAll('*').interrupt().remove();
+      gCores.selectAll('*').interrupt().remove();
+
+      const activeEmps = EMPIRES.filter(e => overlaySelected.has(e.id));
+      activeEmps.forEach(emp => {
+        gEmpires.append('path')
+          .datum(polyToGeo(emp.poly))
+          .attr('d', pathGen)
+          .attr('fill', emp.color)
+          .attr('fill-opacity', 0.28)
+          .attr('stroke', emp.color)
+          .attr('stroke-width', 1.8);
+
+        const [cx, cy] = projection(emp.coreCoords);
+        gCores.append('circle')
+          .attr('cx', cx).attr('cy', cy).attr('r', 4.5)
+          .attr('fill', emp.color).attr('stroke', '#fff').attr('stroke-width', 1.3);
+      });
+
+      document.getElementById('phase-badge').textContent = `🗂️ 已叠放 ${activeEmps.length} 个帝国`;
+      document.getElementById('overlay-year-num').textContent = `${activeEmps.length} 帝国叠图`;
+      document.getElementById('overlay-empire-name').textContent = '固定投影多朝对比';
+      document.getElementById('hotspot-status-text').textContent =
+        `叠图可见：美索不达米亚与小亚细亚被多个帝国反复覆盖！`;
+    }
+
+    function toggleOverlayMode(forceState) {
+      isOverlayMode = typeof forceState === 'boolean' ? forceState : !isOverlayMode;
+      const btn = document.getElementById('btn-mode-toggle');
+      const selBar = document.getElementById('overlay-selector');
+
+      if (isOverlayMode) {
+        clearTimers();
+        btn.textContent = '🎬 返回：自动动画模式';
+        selBar.classList.remove('hidden');
+        renderOverlayCheckboxes();
+        renderMultiOverlayMap();
+      } else {
+        btn.textContent = '🗂️ 切换：叠图对比模式';
+        selBar.classList.add('hidden');
+        showEmpireAnimated(currentIndex, isPlaying);
+      }
+    }
+
+    // =========================================================================
+    // 7. Wire Controls
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initMap();
+
+      document.getElementById('btn-play').addEventListener('click', (e) => {
+        if (isOverlayMode) toggleOverlayMode(false);
+        isPlaying = !isPlaying;
+        e.currentTarget.textContent = isPlaying ? '⏸ 暂停播放' : '▶ 继续播放';
+        if (isPlaying) {
+          showEmpireAnimated(currentIndex, true);
+        } else {
+          clearTimers();
+          document.getElementById('phase-badge').textContent = '⏸ 已暂停查看';
+        }
+      });
+
+      document.getElementById('btn-prev').addEventListener('click', () => {
+        if (isOverlayMode) toggleOverlayMode(false);
+        jumpToEmpire(currentIndex - 1);
+      });
+
+      document.getElementById('btn-next').addEventListener('click', () => {
+        if (isOverlayMode) toggleOverlayMode(false);
+        jumpToEmpire(currentIndex + 1);
+      });
+
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          speedMultiplier = Number(btn.dataset.speed);
+          document.querySelectorAll('.speed-btn').forEach(b => {
+            b.className = b === btn
+              ? 'speed-btn px-2.5 py-1 rounded-lg bg-[#18212e] text-[#f2cc7e] font-bold'
+              : 'speed-btn px-2.5 py-1 rounded-lg bg-[#ece2ce] text-[#3a2f25] font-bold';
+          });
+          if (!isOverlayMode && isPlaying) showEmpireAnimated(currentIndex, true);
+        });
+      });
+
+      document.getElementById('btn-mode-toggle').addEventListener('click', () => toggleOverlayMode());
+      document.getElementById('btn-hotspots').addEventListener('click', () => {
+        showHotspots = !showHotspots;
+        updateHotspotVisibility();
+      });
+      document.getElementById('btn-labels').addEventListener('click', () => {
+        showLabels = !showLabels;
+        updateLabelsVisibility();
+      });
+
+      document.getElementById('btn-ov-all').addEventListener('click', () => {
+        overlaySelected = new Set(EMPIRES.map(e => e.id));
+        renderOverlayCheckboxes();
+        renderMultiOverlayMap();
+      });
+
+      document.getElementById('btn-ov-clear').addEventListener('click', () => {
+        overlaySelected.clear();
+        renderOverlayCheckboxes();
+        renderMultiOverlayMap();
+      });
+
+      document.getElementById('btn-mute').addEventListener('click', (e) => {
+        const m = SFX.toggle();
+        e.currentTarget.textContent = m ? '🔇' : '🔊';
+      });
+    });
+  </script>
+</body>
+</html>
